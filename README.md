@@ -1,4 +1,4 @@
-# Mondrian PTT
+# Mondrian HTML demo
 
 Web demo of [Mondrian](https://github.com/ibelinp/mondrian-vocoder), the neural vocoder for HF radio by Pieter Ibelings,
 compiled to WebAssembly. Everything runs in the browser.
