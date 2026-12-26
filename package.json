@@ -1,0 +1,12 @@
+{
+  "name": "mondrian-ptt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Demo web del vocoder Mondrian in WebAssembly",
+  "scripts": {
+    "start": "http-server -c-1 -a localhost -o"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1"
+  }
+}

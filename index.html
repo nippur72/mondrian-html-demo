@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mondrian PTT</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='%2314130f' d='M0 0h16v16H0z'/><path fill='%23d3261d' d='M1 1h9v9H1z'/><path fill='%23f2c61b' d='M11 1h4v4h-4z'/><path fill='%231c4a9c' d='M11 11h4v4h-4z'/><path fill='%23f7f5ee' d='M11 6h4v4h-4zM1 11h9v4H1z'/></svg>">
+<style>
+  :root { --ink: #14130f; --paper: #f7f5ee; --red: #d3261d; --blue: #1c4a9c; --yellow: #f2c61b; --line: 8px; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 16px;
+         background: #e4e1d7; color: var(--ink); font: 16px/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  main { width: 100%; max-width: 760px; display: grid; gap: var(--line); padding: var(--line); background: var(--ink);
+         grid-template-columns: 5fr 3fr 4fr; }
+  main > * { background: var(--paper); padding: 16px; min-width: 0; }
+  header { grid-column: 1 / 3; }
+  h1 { margin: 0; font-size: 28px; line-height: 1.1; }
+  p { margin: 6px 0 0; }
+  button { border: 0; border-radius: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
+           display: flex; flex-direction: column; justify-content: space-between; gap: 28px; }
+  button b { font-size: 26px; line-height: 1.1; }
+  button span { font-size: 14px; }
+  button:disabled { cursor: not-allowed; }
+  button:disabled > * { opacity: .5; }
+  :focus-visible { outline: 4px solid var(--ink); outline-offset: -12px; }
+  #rec, #send { color: #fff; }
+  #rec:focus-visible, #send:focus-visible { outline-color: #fff; }
+  #rec { background: var(--red); grid-column: 1 / 3; min-height: 170px; }
+  #send { background: var(--blue); min-height: 170px; }
+  #recv { background: var(--yellow); min-height: 170px; }
+  button.on b::before { content: "■ "; }
+  #view { grid-column: 2 / 4; padding: 0; display: flex; }
+  canvas { width: 100%; height: 200px; display: block; }
+  #status { grid-column: 1 / 4; min-height: 56px; font-variant-numeric: tabular-nums; }
+  #status.err { background: var(--red); color: #fff; }
+  footer { grid-column: 1 / 4; font-size: 14px; }
+  label { display: block; font-size: 14px; }
+  select { font: inherit; width: 100%; margin-top: 4px; padding: 6px; border: 2px solid var(--ink); border-radius: 0;
+           background: #fff; color: inherit; }
+  a { color: inherit; }
+  @media (max-width: 560px) {
+    main { grid-template-columns: 1fr 1fr; }
+    header, #opts, #rec, #view, #status, footer { grid-column: 1 / 3; }
+    #rec, #send, #recv { min-height: 120px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Mondrian PTT</h1>
+    <p>La voce viaggia come segnale radio digitale, da un altoparlante a un microfono.</p>
+  </header>
+  <div id="opts">
+    <label>Modello
+      <select id="model">
+        <option value="mondrian_lite.bin">Lite (3 MB)</option>
+        <option value="mondrian.bin">Completo (15 MB)</option>
+      </select>
+    </label>
+  </div>
+
+  <button id="rec" disabled><b>Registra</b><span id="recInfo">Parla nel microfono</span></button>
+  <button id="send" disabled><b>Send</b><span id="sendInfo">Prima registra un messaggio</span></button>
+
+  <button id="recv" disabled><b>Receive</b><span id="recvInfo">Ascolta e decodifica</span></button>
+  <div id="view"><canvas id="cv" role="img" aria-label="Forma d'onda registrata o costellazione del segnale ricevuto"></canvas></div>
+
+  <div id="status" role="status">Carico il modello…</div>
+  <footer>
+    <label><input type="checkbox" id="live"> Ascolto dal vivo: riproduce la voce mentre arriva. Usa le cuffie,
+      altrimenti la voce rientra nel microfono e disturba il segnale. Se disattivato, la voce parte a fine messaggio.</label>
+    <p>Per provarlo: premi Receive su un dispositivo, poi Send su un altro vicino. Codec
+      <a href="https://github.com/ibelinp/mondrian-vocoder">Mondrian</a> di Pieter Ibelings, licenza MIT.
+      L'audio resta nel browser.</p>
+  </footer>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const worker = new Worker('worker.js');
+let ctx, loaded = false, busy = false;
+let rec = null;       // { mic, parts } while recording
+let recording = null; // { samples, rate }
+let tx = null;        // { src } while sending (src is null while encoding)
+let rx = null;        // receiver state while listening
+const waiting = {};   // resolvers for one-shot worker answers
+
+const secs = n => n.toFixed(1).replace('.', ',') + ' s';
+function say(text, err) { if ($('status').textContent !== text) $('status').textContent = text; $('status').classList.toggle('err', !!err); }
+
+function refresh() {
+  $('rec').disabled = !loaded || busy || !!tx;
+  $('send').disabled = !loaded || busy || !!rec || (!recording && !tx);
+  $('recv').disabled = !loaded || busy || !!rec;
+  $('model').disabled = !loaded || busy || !!rec || !!tx || !!rx;
+  for (const [id, on, label] of [['rec', rec, 'Registra'], ['send', tx, 'Send'], ['recv', rx, 'Receive']]) {
+    $(id).classList.toggle('on', !!on);
+    $(id).firstElementChild.textContent = on ? 'Stop' : label;
+  }
+  $('sendInfo').textContent = tx ? 'Trasmissione in corso' : recording
+    ? `Trasmette ${secs(recording.samples.length / recording.rate)} di voce` : 'Prima registra un messaggio';
+  $('recvInfo').textContent = rx ? 'In ascolto' : 'Ascolta e decodifica';
+  if (!rec) $('recInfo').textContent = 'Parla nel microfono';
+}
+
+/* ---------------------------------------------------------------- audio */
+async function audio() {
+  if (!ctx) { ctx = new AudioContext(); await ctx.audioWorklet.addModule('capture.js'); }
+  await ctx.resume();
+  return ctx;
+}
+
+async function openMic(voice, onSamples) {
+  if (!navigator.mediaDevices) throw new Error('il microfono richiede HTTPS o localhost');
+  await audio();
+  // The browser's voice processing helps speech but would destroy the modem signal.
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: false, noiseSuppression: voice, autoGainControl: voice, channelCount: 1 },
+  });
+  const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, 'capture'), mute = ctx.createGain();
+  mute.gain.value = 0;
+  node.port.onmessage = e => onSamples(e.data);
+  src.connect(node).connect(mute).connect(ctx.destination); // connected so every browser keeps it running
+  return { close() { node.port.onmessage = null; src.disconnect(); node.disconnect(); mute.disconnect(); stream.getTracks().forEach(t => t.stop()); } };
+}
+
+function play(samples, rate, when = 0) {
+  const b = ctx.createBuffer(1, samples.length, rate), s = ctx.createBufferSource();
+  b.copyToChannel(samples, 0);
+  s.buffer = b; s.connect(ctx.destination); s.start(when);
+  return s;
+}
+
+function concat(parts) {
+  const y = new Float32Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { y.set(p, o); o += p.length; }
+  return y;
+}
+
+/* Runs a button's action with every button locked until it settles. */
+async function guard(fn) {
+  if (busy) return;
+  busy = true; refresh();
+  try { await fn(); } catch (e) {
+    const denied = e.name === 'NotAllowedError';
+    say(denied ? 'Accesso al microfono negato. Consentilo dalle impostazioni del sito.'
+      : e.name === 'NotFoundError' ? 'Nessun microfono trovato.' : 'Errore: ' + e.message, true);
+  }
+  busy = false; refresh();
+}
+
+/* --------------------------------------------------------------- record */
+$('rec').onclick = () => guard(async () => {
+  if (rec) {
+    rec.mic.close();
+    const samples = concat(rec.parts);
+    rec = null;
+    if (samples.length < ctx.sampleRate * 0.3) { say('Registrazione troppo breve, riprova.'); return; }
+    recording = { samples, rate: ctx.sampleRate };
+    drawWave(samples);
+    say('Messaggio registrato. Premi Send per trasmetterlo.');
+    return;
+  }
+  if (rx) await stopReceive(false);
+  const parts = [];
+  let n = 0;
+  const mic = await openMic(true, x => {
+    parts.push(x); n += x.length;
+    $('recInfo').textContent = secs(n / ctx.sampleRate);
+    drawWave(x);
+  });
+  rec = { mic, parts };
+  say('Registrazione in corso. Premi Stop quando hai finito.');
+});
+
+/* ----------------------------------------------------------------- send */
+$('send').onclick = async () => {
+  if (tx) { tx.src?.stop(); if (!tx.src) tx.cancelled = true; return; }
+  const me = tx = { src: null };
+  refresh(); say('Codifico…');
+  try {
+    await audio();
+    const answer = new Promise((resolve, reject) => { waiting.encode = { resolve, reject }; });
+    worker.postMessage({ type: 'encode', ...recording, outRate: ctx.sampleRate });
+    const { audio: samples, rate } = await answer;
+    if (!me.cancelled) {
+      say(`Trasmetto ${secs(samples.length / rate)} di segnale Mondrian.`);
+      me.src = play(samples, rate);
+      await new Promise(r => { me.src.onended = r; });
+    }
+    if (!rx) say('Trasmissione finita.');
+  } catch (e) { say('Errore: ' + e.message, true); }
+  tx = null; refresh();
+};
+
+/* -------------------------------------------------------------- receive */
+$('recv').onclick = () => guard(async () => {
+  if (rx) { await stopReceive(true); return; }
+  rx = { parts: [], total: 0, sync: 0, idle: 0, cursor: 0, player: null, mic: null, live: new Set() };
+  const me = rx;
+  const startCodec = me.startCodec = () => worker.postMessage({ type: 'rxStart', rate: ctx.sampleRate, outRate: ctx.sampleRate });
+  try {
+    await audio();
+    startCodec();
+    me.mic = await openMic(false, x => {
+      if (!me.player) worker.postMessage({ type: 'rxFeed', samples: x }); // deaf while its own voice plays
+    });
+  } catch (e) { rx = null; worker.postMessage({ type: 'rxStop' }); throw e; }
+  say('In ascolto, nessun segnale.');
+});
+
+async function stopReceive(playRest) {
+  const me = rx;
+  me.mic.close();
+  me.closing = true;
+  await new Promise(resolve => { waiting.rxStop = { resolve }; worker.postMessage({ type: 'rxStop' }); });
+  rx = null;
+  me.player?.stop();
+  me.live.forEach(s => s.stop());
+  const left = me.parts;
+  if (playRest && me.total > ctx.sampleRate * 0.3) play(concat(left), ctx.sampleRate);
+  drawBlank();
+  say('Ascolto terminato.');
+}
+
+function onSpeech({ audio: x, rate }) {
+  if (!rx) return;
+  if (!$('live').checked) { rx.parts.push(x); rx.total += x.length; return; }
+  // Keep some speech queued: the decoder answers in bursts.
+  const now = ctx.currentTime;
+  if (rx.cursor < now + 0.02) rx.cursor = now + 0.25;
+  const s = play(x, rate, rx.cursor), set = rx.live;
+  set.add(s); s.onended = () => set.delete(s);
+  rx.cursor += x.length / rate;
+}
+
+function onStatus({ sync, snr, offset, call, iq }) {
+  if (!rx || rx.closing || rx.player) return;
+  if (sync) {
+    rx.idle = 0;
+    drawScope(iq);
+    say(`Segnale agganciato${call ? ' da ' + call : ''}: SNR ${snr.toFixed(0)} dB, scarto ${offset.toFixed(0)} Hz`
+      + (rx.total ? `, ricevuti ${secs(rx.total / ctx.sampleRate)}` : ''));
+    return;
+  }
+  if (rx.sync !== sync) drawBlank();
+  // About half a second without signal means the message is over, not just faded.
+  if (++rx.idle === 5 && rx.total) {
+    const me = rx, samples = concat(rx.parts);
+    me.parts = []; me.total = 0;
+    if (samples.length > ctx.sampleRate * 0.3) {
+      say(`Messaggio ricevuto, riproduco ${secs(samples.length / ctx.sampleRate)}.`);
+      drawWave(samples);
+      me.player = play(samples, ctx.sampleRate);
+      me.player.onended = () => {
+        me.player = null;
+        if (rx !== me || me.closing) return;
+        me.startCodec(); say('In ascolto, nessun segnale.');
+      };
+      return;
+    }
+  }
+  if (rx.idle >= 5) say('In ascolto, nessun segnale.');
+}
+
+/* --------------------------------------------------------------- worker */
+worker.onmessage = ({ data }) => {
+  switch (data.type) {
+    case 'progress': say(`Carico il modello… ${Math.round(data.value * 100)}%`); break;
+    case 'loaded': loaded = true; say('Pronto.'); refresh(); break;
+    case 'encoded': waiting.encode.resolve(data); break;
+    case 'speech': onSpeech(data); break;
+    case 'status': onStatus(data); break;
+    case 'rxStopped': waiting.rxStop?.resolve(); break;
+    case 'error':
+      if (data.during === 'encode') waiting.encode.reject(new Error(data.message));
+      else say('Errore: ' + data.message, true);
+      if (data.during === 'load') $('model').disabled = false; // let the user pick again
+  }
+};
+worker.onerror = () => say(location.protocol === 'file:'
+  ? 'Apri la pagina da un server web (GitHub Pages o localhost), non come file.' : 'Impossibile avviare il codec.', true);
+
+function loadModel() {
+  loaded = false; refresh(); say('Carico il modello…');
+  worker.postMessage({ type: 'load', url: 'weights/' + $('model').value });
+}
+$('model').onchange = loadModel;
+
+/* ----------------------------------------------------------------- view */
+function canvas() {
+  const c = $('cv'), d = devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  c.width = w * d; c.height = h * d;
+  const g = c.getContext('2d');
+  g.scale(d, d); g.fillStyle = '#14130f';
+  return { g, w, h };
+}
+function drawBlank() { const { g, w, h } = canvas(); g.fillRect(0, h / 2 - 1, w, 2); }
+function drawWave(x) {
+  const { g, w, h } = canvas(), bars = Math.floor(w / 4), step = x.length / bars;
+  for (let i = 0; i < bars; i++) {
+    let peak = 0;
+    for (let k = Math.floor(i * step); k < (i + 1) * step; k++) peak = Math.max(peak, Math.abs(x[k] || 0));
+    const y = Math.max(1, Math.min(1, peak) * (h / 2 - 8));
+    g.fillRect(i * 4, h / 2 - y, 3, 2 * y);
+  }
+}
+function drawScope(iq) {
+  const { g, w, h } = canvas(), s = h / 5;
+  g.globalAlpha = 0.25; g.fillRect(0, h / 2, w, 1); g.fillRect(w / 2, 0, 1, h);
+  g.globalAlpha = 1; g.fillStyle = '#1c4a9c';
+  for (let i = 0; i < iq.length; i += 2) g.fillRect(w / 2 + iq[i] * s - 2, h / 2 - iq[i + 1] * s - 2, 4, 4);
+}
+
+drawBlank();
+loadModel();
+</script>
+</body>
+</html>
