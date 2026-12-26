@@ -166,10 +166,11 @@ $('rec').onclick = () => guard(async () => {
   if (rx) await stopReceive(false);
   const parts = [];
   let n = 0;
+  startTrace(SWEEP * (devicePixelRatio || 1), true);
   const mic = await openMic(true, x => {
     parts.push(x); n += x.length;
     $('recInfo').textContent = secs(n / ctx.sampleRate);
-    drawWave(x);
+    drawTrace(x);
   });
   rec = { mic, parts };
   say('Recording. Press Stop when you are done.');
@@ -298,14 +299,35 @@ function canvas() {
   return { g, w, h };
 }
 function drawBlank() { const { g, w, h } = canvas(); g.fillRect(0, h / 2 - 1, w, 2); }
-function drawWave(x) {
-  const { g, w, h } = canvas(), bars = Math.floor(w / 4), step = x.length / bars;
-  for (let i = 0; i < bars; i++) {
-    let peak = 0;
-    for (let k = Math.floor(i * step); k < (i + 1) * step; k++) peak = Math.max(peak, Math.abs(x[k] || 0));
-    const y = Math.max(1, Math.min(1, peak) * (h / 2 - 8));
-    g.fillRect(i * 4, h / 2 - y, 3, 2 * y);
+// Oscilloscope trace: one screen pixel per sample. Each sample moves right by `step`,
+// a fraction of a pixel, so many samples pile up in a column and darken it.
+const SWEEP = 1 / 200; // pixels per sample while recording; smaller is slower
+let trace = null;
+function startTrace(step, sweeping) {
+  const { g } = canvas(), { width, height } = g.canvas;
+  trace = { g, img: g.createImageData(width, height), x: 0, step, sweeping, ink: Math.max(8, Math.min(255, 20000 * step)) };
+}
+function drawTrace(samples) {
+  const { g, img, step, ink } = trace, { width: w, height: h, data } = img;
+  for (const v of samples) {
+    const col = Math.floor(trace.x);
+    const y = Math.round((1 - Math.max(-1, Math.min(1, v))) * (h - 1) / 2), p = 4 * (y * w + col);
+    data[p] = 0x14; data[p + 1] = 0x13; data[p + 2] = 0x0f; data[p + 3] += ink;
+    trace.x += step;
+    if (trace.x >= w) trace.x = 0;
+    const next = Math.floor(trace.x);
+    if (trace.sweeping && next !== col) { // wipe the old sweep just ahead of the new one
+      const gap = (next + 12) % w;
+      for (let q = 4 * gap + 3; q < data.length; q += 4 * w) data[q] = 0;
+    }
   }
+  g.putImageData(img, 0, 0);
+}
+// A whole message, fitted to the width.
+function drawWave(x) {
+  const w = $('cv').clientWidth * (devicePixelRatio || 1);
+  startTrace(Math.floor(w) / (x.length + 1));
+  drawTrace(x);
 }
 function drawScope(iq) {
   const { g, w, h } = canvas(), s = h / 5;
