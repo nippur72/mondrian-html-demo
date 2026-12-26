@@ -1,30 +1,30 @@
 # Mondrian PTT
 
-Demo web di [Mondrian](https://github.com/ibelinp/mondrian-vocoder), il vocoder neurale per radio HF di Pieter Ibelings,
-compilato in WebAssembly. Tutto gira nel browser.
+Web demo of [Mondrian](https://github.com/ibelinp/mondrian-vocoder), the neural vocoder for HF radio by Pieter Ibelings,
+compiled to WebAssembly. Everything runs in the browser.
 
-- **Registra / Stop**: registra la voce dal microfono.
-- **Send**: codifica la registrazione e la riproduce come segnale Mondrian (350-2650 Hz).
-- **Receive**: ascolta dal microfono, aggancia il segnale e riproduce la voce decodificata.
+- **Record / Stop**: records your voice from the microphone.
+- **Send**: encodes the recording and plays it as a Mondrian signal (350-2650 Hz).
+- **Receive**: listens to the microphone, locks onto the signal and plays the decoded voice.
 
-## Pubblicazione su GitHub Pages
+## Publishing on GitHub Pages
 
-Settings → Pages → Deploy from a branch → `main`, cartella `/ (root)`. Non serve alcuna build: i file compilati sono nel repo.
+Settings → Pages → Deploy from a branch → `main`, folder `/ (root)`. No build is needed: the compiled files are in the repo.
 
-## In locale
+## Running locally
 
-Serve un server web, perché worker e WebAssembly non funzionano da `file://`:
+A web server is required, because workers and WebAssembly do not work from `file://`:
 
     npm install
     npm start
 
-Il microfono è disponibile solo su HTTPS o `localhost`.
+The microphone is only available over HTTPS or on `localhost`.
 
-## Ricompilare il codec
+## Rebuilding the codec
 
-`sh build.sh` con Emscripten. I sorgenti in `src/mondrian/` sono copiati senza modifiche da mondrian-vocoder, commit
+Run `sh build.sh` with Emscripten. The sources in `src/mondrian/` are unmodified copies from mondrian-vocoder, commit
 `e99a1733c37514b0490075fb9c2635296c80bce5`.
 
-## Licenza
+## License
 
-Il codec e i pesi sono MIT, vedi [src/mondrian/LICENSE](src/mondrian/LICENSE).
+The codec and the weights are MIT, see [src/mondrian/LICENSE](src/mondrian/LICENSE).

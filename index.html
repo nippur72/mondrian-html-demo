@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="it">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -49,30 +49,30 @@
 <main>
   <header>
     <h1>Mondrian PTT</h1>
-    <p>La voce viaggia come segnale radio digitale, da un altoparlante a un microfono.</p>
+    <p>Your voice travels as a digital radio signal, from a loudspeaker to a microphone.</p>
   </header>
   <div id="opts">
-    <label>Modello
+    <label>Model
       <select id="model">
         <option value="mondrian_lite.bin">Lite (3 MB)</option>
-        <option value="mondrian.bin">Completo (15 MB)</option>
+        <option value="mondrian.bin">Full (15 MB)</option>
       </select>
     </label>
   </div>
 
-  <button id="rec" disabled><b>Registra</b><span id="recInfo">Parla nel microfono</span></button>
-  <button id="send" disabled><b>Send</b><span id="sendInfo">Prima registra un messaggio</span></button>
+  <button id="rec" disabled><b>Record</b><span id="recInfo">Speak into the microphone</span></button>
+  <button id="send" disabled><b>Send</b><span id="sendInfo">Record a message first</span></button>
 
-  <button id="recv" disabled><b>Receive</b><span id="recvInfo">Ascolta e decodifica</span></button>
-  <div id="view"><canvas id="cv" role="img" aria-label="Forma d'onda registrata o costellazione del segnale ricevuto"></canvas></div>
+  <button id="recv" disabled><b>Receive</b><span id="recvInfo">Listen and decode</span></button>
+  <div id="view"><canvas id="cv" role="img" aria-label="Recorded waveform or constellation of the received signal"></canvas></div>
 
-  <div id="status" role="status">Carico il modello…</div>
+  <div id="status" role="status">Loading the model…</div>
   <footer>
-    <label><input type="checkbox" id="live"> Ascolto dal vivo: riproduce la voce mentre arriva. Usa le cuffie,
-      altrimenti la voce rientra nel microfono e disturba il segnale. Se disattivato, la voce parte a fine messaggio.</label>
-    <p>Per provarlo: premi Receive su un dispositivo, poi Send su un altro vicino. Codec
-      <a href="https://github.com/ibelinp/mondrian-vocoder">Mondrian</a> di Pieter Ibelings, licenza MIT.
-      L'audio resta nel browser.</p>
+    <label><input type="checkbox" id="live"> Live listening: plays the voice as it arrives. Use headphones,
+      or the voice gets back into the microphone and disturbs the signal. When off, the voice plays once the message ends.</label>
+    <p>To try it: press Receive on one device, then Send on another one nearby.
+      <a href="https://github.com/ibelinp/mondrian-vocoder">Mondrian</a> codec by Pieter Ibelings, MIT license.
+      Audio never leaves your browser.</p>
   </footer>
 </main>
 
@@ -86,7 +86,7 @@ let tx = null;        // { src } while sending (src is null while encoding)
 let rx = null;        // receiver state while listening
 const waiting = {};   // resolvers for one-shot worker answers
 
-const secs = n => n.toFixed(1).replace('.', ',') + ' s';
+const secs = n => n.toFixed(1) + ' s';
 function say(text, err) { if ($('status').textContent !== text) $('status').textContent = text; $('status').classList.toggle('err', !!err); }
 
 function refresh() {
@@ -94,14 +94,14 @@ function refresh() {
   $('send').disabled = !loaded || busy || !!rec || (!recording && !tx);
   $('recv').disabled = !loaded || busy || !!rec;
   $('model').disabled = !loaded || busy || !!rec || !!tx || !!rx;
-  for (const [id, on, label] of [['rec', rec, 'Registra'], ['send', tx, 'Send'], ['recv', rx, 'Receive']]) {
+  for (const [id, on, label] of [['rec', rec, 'Record'], ['send', tx, 'Send'], ['recv', rx, 'Receive']]) {
     $(id).classList.toggle('on', !!on);
     $(id).firstElementChild.textContent = on ? 'Stop' : label;
   }
-  $('sendInfo').textContent = tx ? 'Trasmissione in corso' : recording
-    ? `Trasmette ${secs(recording.samples.length / recording.rate)} di voce` : 'Prima registra un messaggio';
-  $('recvInfo').textContent = rx ? 'In ascolto' : 'Ascolta e decodifica';
-  if (!rec) $('recInfo').textContent = 'Parla nel microfono';
+  $('sendInfo').textContent = tx ? 'Transmitting' : recording
+    ? `Sends ${secs(recording.samples.length / recording.rate)} of speech` : 'Record a message first';
+  $('recvInfo').textContent = rx ? 'Listening' : 'Listen and decode';
+  if (!rec) $('recInfo').textContent = 'Speak into the microphone';
 }
 
 /* ---------------------------------------------------------------- audio */
@@ -112,7 +112,7 @@ async function audio() {
 }
 
 async function openMic(voice, onSamples) {
-  if (!navigator.mediaDevices) throw new Error('il microfono richiede HTTPS o localhost');
+  if (!navigator.mediaDevices) throw new Error('the microphone needs HTTPS or localhost');
   await audio();
   // The browser's voice processing helps speech but would destroy the modem signal.
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -145,8 +145,8 @@ async function guard(fn) {
   busy = true; refresh();
   try { await fn(); } catch (e) {
     const denied = e.name === 'NotAllowedError';
-    say(denied ? 'Accesso al microfono negato. Consentilo dalle impostazioni del sito.'
-      : e.name === 'NotFoundError' ? 'Nessun microfono trovato.' : 'Errore: ' + e.message, true);
+    say(denied ? 'Microphone access denied. Allow it in the site settings.'
+      : e.name === 'NotFoundError' ? 'No microphone found.' : 'Error: ' + e.message, true);
   }
   busy = false; refresh();
 }
@@ -157,10 +157,10 @@ $('rec').onclick = () => guard(async () => {
     rec.mic.close();
     const samples = concat(rec.parts);
     rec = null;
-    if (samples.length < ctx.sampleRate * 0.3) { say('Registrazione troppo breve, riprova.'); return; }
+    if (samples.length < ctx.sampleRate * 0.3) { say('Recording too short, try again.'); return; }
     recording = { samples, rate: ctx.sampleRate };
     drawWave(samples);
-    say('Messaggio registrato. Premi Send per trasmetterlo.');
+    say('Message recorded. Press Send to transmit it.');
     return;
   }
   if (rx) await stopReceive(false);
@@ -172,26 +172,26 @@ $('rec').onclick = () => guard(async () => {
     drawWave(x);
   });
   rec = { mic, parts };
-  say('Registrazione in corso. Premi Stop quando hai finito.');
+  say('Recording. Press Stop when you are done.');
 });
 
 /* ----------------------------------------------------------------- send */
 $('send').onclick = async () => {
   if (tx) { tx.src?.stop(); if (!tx.src) tx.cancelled = true; return; }
   const me = tx = { src: null };
-  refresh(); say('Codifico…');
+  refresh(); say('Encoding…');
   try {
     await audio();
     const answer = new Promise((resolve, reject) => { waiting.encode = { resolve, reject }; });
     worker.postMessage({ type: 'encode', ...recording, outRate: ctx.sampleRate });
     const { audio: samples, rate } = await answer;
     if (!me.cancelled) {
-      say(`Trasmetto ${secs(samples.length / rate)} di segnale Mondrian.`);
+      say(`Sending ${secs(samples.length / rate)} of Mondrian signal.`);
       me.src = play(samples, rate);
       await new Promise(r => { me.src.onended = r; });
     }
-    if (!rx) say('Trasmissione finita.');
-  } catch (e) { say('Errore: ' + e.message, true); }
+    if (!rx) say('Transmission finished.');
+  } catch (e) { say('Error: ' + e.message, true); }
   tx = null; refresh();
 };
 
@@ -208,7 +208,7 @@ $('recv').onclick = () => guard(async () => {
       if (!me.player) worker.postMessage({ type: 'rxFeed', samples: x }); // deaf while its own voice plays
     });
   } catch (e) { rx = null; worker.postMessage({ type: 'rxStop' }); throw e; }
-  say('In ascolto, nessun segnale.');
+  say('Listening, no signal.');
 });
 
 async function stopReceive(playRest) {
@@ -222,7 +222,7 @@ async function stopReceive(playRest) {
   const left = me.parts;
   if (playRest && me.total > ctx.sampleRate * 0.3) play(concat(left), ctx.sampleRate);
   drawBlank();
-  say('Ascolto terminato.');
+  say('Stopped listening.');
 }
 
 function onSpeech({ audio: x, rate }) {
@@ -241,8 +241,8 @@ function onStatus({ sync, snr, offset, call, iq }) {
   if (sync) {
     rx.idle = 0;
     drawScope(iq);
-    say(`Segnale agganciato${call ? ' da ' + call : ''}: SNR ${snr.toFixed(0)} dB, scarto ${offset.toFixed(0)} Hz`
-      + (rx.total ? `, ricevuti ${secs(rx.total / ctx.sampleRate)}` : ''));
+    say(`Signal locked${call ? ' from ' + call : ''}: SNR ${snr.toFixed(0)} dB, offset ${offset.toFixed(0)} Hz`
+      + (rx.total ? `, received ${secs(rx.total / ctx.sampleRate)}` : ''));
     return;
   }
   if (rx.sync !== sync) drawBlank();
@@ -251,40 +251,40 @@ function onStatus({ sync, snr, offset, call, iq }) {
     const me = rx, samples = concat(rx.parts);
     me.parts = []; me.total = 0;
     if (samples.length > ctx.sampleRate * 0.3) {
-      say(`Messaggio ricevuto, riproduco ${secs(samples.length / ctx.sampleRate)}.`);
+      say(`Message received, playing ${secs(samples.length / ctx.sampleRate)}.`);
       drawWave(samples);
       me.player = play(samples, ctx.sampleRate);
       me.player.onended = () => {
         me.player = null;
         if (rx !== me || me.closing) return;
-        me.startCodec(); say('In ascolto, nessun segnale.');
+        me.startCodec(); say('Listening, no signal.');
       };
       return;
     }
   }
-  if (rx.idle >= 5) say('In ascolto, nessun segnale.');
+  if (rx.idle >= 5) say('Listening, no signal.');
 }
 
 /* --------------------------------------------------------------- worker */
 worker.onmessage = ({ data }) => {
   switch (data.type) {
-    case 'progress': say(`Carico il modello… ${Math.round(data.value * 100)}%`); break;
-    case 'loaded': loaded = true; say('Pronto.'); refresh(); break;
+    case 'progress': say(`Loading the model… ${Math.round(data.value * 100)}%`); break;
+    case 'loaded': loaded = true; say('Ready.'); refresh(); break;
     case 'encoded': waiting.encode.resolve(data); break;
     case 'speech': onSpeech(data); break;
     case 'status': onStatus(data); break;
     case 'rxStopped': waiting.rxStop?.resolve(); break;
     case 'error':
       if (data.during === 'encode') waiting.encode.reject(new Error(data.message));
-      else say('Errore: ' + data.message, true);
+      else say('Error: ' + data.message, true);
       if (data.during === 'load') $('model').disabled = false; // let the user pick again
   }
 };
 worker.onerror = () => say(location.protocol === 'file:'
-  ? 'Apri la pagina da un server web (GitHub Pages o localhost), non come file.' : 'Impossibile avviare il codec.', true);
+  ? 'Open this page from a web server (GitHub Pages or localhost), not as a file.' : 'Could not start the codec.', true);
 
 function loadModel() {
-  loaded = false; refresh(); say('Carico il modello…');
+  loaded = false; refresh(); say('Loading the model…');
   worker.postMessage({ type: 'load', url: 'weights/' + $('model').value });
 }
 $('model').onchange = loadModel;
